@@ -1,0 +1,17 @@
+.acc-directory{padding:20px clamp(12px,2vw,32px) 80px;color:#123657;font-family:Arial,sans-serif;max-width:1680px;margin:auto}
+.acc-directory .acc-top,.acc-directory h2,.acc-directory a,.acc-directory label{display:flex;align-items:center;gap:12px}
+.acc-directory .acc-top{justify-content:space-between;flex-wrap:wrap;margin-bottom:20px}
+.acc-directory h1{font:bold 25px Arial;color:#123657;margin:0 0 4px}
+.acc-top span{font-size:13px;color:#54708a}
+.acc-directory label{background:white;border:1px solid #bad3e9;border-radius:9px;padding:0 12px;width:min(100%,365px);margin:0}
+.acc-directory input[type=search]{background:transparent;border:0;width:100%;min-width:0;font:14px Arial;color:#153859;height:42px}
+.acc-groups{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;align-items:start}
+.acc-groups section{background:white;border:1px solid #cee0ed;border-radius:12px;box-shadow:0 5px 16px #0d365610}
+.acc-directory h2{font:bold 15px Arial;color:white;margin:0;background:linear-gradient(105deg,#103351,#186498);padding:16px 14px;border-radius:11px 11px 0 0}
+.acc-directory h2 small{margin-left:auto;background:#ffffff26;color:white;font:600 12px Arial;border-radius:14px;padding:3px 7px}
+.acc-directory .acc-groups a{color:#133f64;font:500 14px/1.4 Arial;padding:14px 15px;min-height:51px;text-decoration:none;border-top:1px solid #e3edf5;justify-content:space-between}
+.acc-groups a i{color:#3882b2;font-size:12px}
+.acc-directory a:last-child{border-radius:0 0 11px 11px}
+.acc-directory .acc-groups a:hover,.acc-directory .acc-groups a:focus-visible{background:#e6f4ff;color:#055d99}
+@media(max-width:1150px){.acc-groups{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:640px){.acc-groups{grid-template-columns:1fr}.acc-directory label{width:100%}}

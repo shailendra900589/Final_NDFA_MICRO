@@ -1,0 +1,83 @@
+.nd-predebit.mandate-queue .page-header { border-color: #bb4234 !important; padding-bottom: 3px !important; }
+.mandate-queue .page-header h3 { font-size: 16px !important; color: #153b59 !important; }
+.nd-predebit.mandate-queue .nd-predebit-filters,
+.nd-predebit.mandate-queue .nd-predebit-list-heading {
+  background: #0b0b0b !important;
+  color: white !important;
+  border: 0;
+  border-radius: 4px !important;
+  box-shadow: none;
+  padding: 9px 10px !important;
+}
+.nd-predebit.mandate-queue .nd-predebit-list-heading { padding: 6px 9px !important; }
+.nd-predebit.mandate-queue .nd-predebit-list-heading > span { color: #ffcb59 !important; }
+.mandate-queue .nd-predebit-filters { gap: 14px 18px; margin-bottom: 10px !important; }
+.nd-execution.mandate-queue .nd-predebit-filters > .row:first-child { display: grid; grid-column: 1 / -1; gap: 12px 18px; }
+.mandate-queue .nd-predebit-filters .form-group label,
+.mandate-queue .queue-actions > div:first-child span {
+  display: block; color: #fff !important; font-size: 10px !important; font-weight: 700; margin: 0 0 5px;
+}
+.nd-execution.mandate-queue .nd-predebit-filters .form-control {
+  width: 100% !important; height: 29px !important; padding: 3px 8px !important;
+  font-size: 12px; border-radius: 2px !important; color: #133450;
+}
+.mandate-queue .queue-actions { display: grid; align-items: end; gap: 12px 18px; }
+.mandate-queue .queue-actions > div:first-child { display: block !important; padding: 0 !important; background: transparent !important; min-width: 0; }
+.mandate-queue .queue-buttons { display: flex; flex-wrap: wrap; gap: 4px; }
+.mandate-queue .queue-actions .btn { margin: 0 !important; padding: 5px 7px; font-size: 11px; min-height: 29px; justify-self: start; }
+.mandate-queue .queue-counts { display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); gap: 14px; }
+.mandate-queue .queue-counts span { padding: 8px 3px; text-align: center; color: white; background: #303a47; border-radius: 5px; font-size: 12px; font-weight: 700; text-transform: uppercase; }
+.mandate-queue .queue-counts .success { background: #287932; }
+.mandate-queue .queue-counts .pending { background: #ffa609; color: #382100; }
+.mandate-queue .queue-counts .failed { background: #c62828; }
+.mandate-queue .queue-counts .initiated { background: #007db6; }
+.mandate-queue .execution-options label { color: #173954 !important; }
+@media (min-width: 1100px) {
+  .mandate-queue .queue-actions { grid-template-columns: repeat(2,minmax(0,1fr)) minmax(217px,.62fr) minmax(0,.8fr) minmax(90px,.47fr); }
+  .mandate-queue.queue-compact .table :is(td,th) { font-size: clamp(10px,.68vw,12px) !important; padding: 8px 4px !important; }
+  .mandate-queue.queue-compact .table td, .mandate-queue.queue-compact .table td strong { font-weight: 400 !important; font-family: inherit !important; }
+  .mandate-queue.queue-compact .table td span { font-size: inherit !important; }
+}
+@media (max-width: 1099px) {
+  .nd-execution.mandate-queue .nd-predebit-filters > .row:first-child, .mandate-queue .queue-actions { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .mandate-queue .queue-counts { gap: 5px; }
+}
+@media (max-width: 600px) {
+  .nd-execution.mandate-queue .nd-predebit-filters > .row:first-child, .mandate-queue .queue-actions { grid-template-columns: minmax(0,1fr); }
+  .mandate-queue .queue-counts { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .mandate-queue .queue-counts span:first-child { grid-column: 1/-1; }
+}
+
+/* Notification queue */
+.notify-board .notify-grid { display:grid; grid-template-columns:repeat(5,minmax(0,1fr));align-items:end;gap:12px 18px }
+.notify-board.nd-predebit .notify-grid > .row:first-child,
+.notify-board .notify-grid > .nd-notify-date-row {display:contents}
+.notify-board .notify-grid > .row::before,.notify-board .notify-grid > .row::after {display:none}
+.notify-board .notify-grid .row > div {min-width:0;width:auto;padding:0;margin:0!important}
+.notify-board .notify-grid .nd-notify-date-row > div:first-child{grid-column:1}
+.notify-board .notify-grid .nd-notify-date-row > div:nth-child(n+3){grid-row:3}
+.notify-board .notify-grid .nd-notify-date-row > div:nth-child(7){grid-row:4;grid-column:1/-1}
+.notify-board .notify-grid .notify-actions{grid-column:3/-1;grid-row:2}
+.notify-board .notify-grid .btn-toolbar .btn{font-size:11px;margin:0;padding:5px 9px;min-height:29px}
+.notify-board .notify-grid .queue-counts{grid-column:1/-1;border-top:1px solid #343434;padding-top:10px}
+.notify-board .notify-grid .queue-counts span{padding:5px}
+.notify-board.nd-predebit .nd-predebit-filters .nd-notify-log-label{color:white!important}
+.notify-board .table-responsive{overflow:visible!important;max-height:none!important}
+.notify-board.nd-predebit table.nd-notify-compact-list{min-width:0}
+.notify-board .nd-notify-compact-list td,.notify-board .nd-notify-compact-list td strong{font-weight:400!important;font-family:inherit!important}
+.notify-board .nd-notify-compact-list td input[readonly]{background:transparent!important;border:none;box-shadow:none;padding:0!important;color:inherit}
+.notify-board .nd-notify-compact-list td span{white-space:normal!important}
+@media(max-width:1050px){
+.notify-board .notify-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+.notify-board .notify-grid .nd-notify-date-row > div:nth-child(n+3),.notify-board .notify-grid .notify-actions{grid-row:auto;grid-column:1/-1}
+.notify-board .table-responsive:has(.nd-notify-compact-list) :is(table,thead,tbody){display:block}
+.notify-board .nd-notify-compact-list tr{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));border-bottom:3px solid #ccdeef}
+.notify-board .nd-notify-compact-list th:not(:last-child){display:none}
+.notify-board .nd-notify-compact-list thead th:last-child{width:auto}
+.notify-board .nd-notify-compact-list th:last-child:before{content:"Select all "; }
+.notify-board .nd-notify-compact-list td{text-align:left!important}
+.notify-board .nd-notify-compact-list td:before{display:block;content:attr(data-field);font-weight:bold;color:#194870}
+.notify-board .table-responsive:not(:has(.nd-notify-compact-list)){overflow-x:auto!important}
+}
+@media(max-width:530px){.notify-board .notify-grid{grid-template-columns:minmax(0,1fr)}}
+
