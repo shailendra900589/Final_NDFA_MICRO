@@ -1,0 +1,20 @@
+[Unit]
+Description=Gorakhpur two-loan mandate window (DISABLED)
+After=network-online.target
+ConditionPathExists=/etc/nirmaldhara/ENABLE_LIVE_MANDATES
+
+[Service]
+Type=oneshot
+WorkingDirectory=/var/www/nirmaldhara/backend
+DynamicUser=yes
+StateDirectory=gkp-mandates
+StateDirectoryMode=0700
+LoadCredential=appenv:/var/www/nirmaldhara/backend/.env
+ExecStart=/usr/bin/node gkp-mandates.cjs --scheduled
+TimeoutStartSec=4min
+UMask=0077
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes

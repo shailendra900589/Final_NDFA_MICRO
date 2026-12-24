@@ -10,7 +10,8 @@ const VALID_MODES = new Set(['test', 'sandbox', 'live']);
  * accidentally unless BOTH `SETU_MODE=live` and `SETU_ALLOW_LIVE=true` are set.
  */
 function getSetuRuntimeConfig() {
-  const rawMode = String(process.env.SETU_MODE || (process.env.NODE_ENV === 'production' ? 'live' : 'test')).trim().toLowerCase();
+  // Always default to safe local simulator ('test') even when NODE_ENV=production.
+  const rawMode = String(process.env.SETU_MODE || 'test').trim().toLowerCase();
   const mode = VALID_MODES.has(rawMode) ? rawMode : 'test';
   const allowLive = String(process.env.SETU_ALLOW_LIVE || '').trim().toLowerCase() === 'true';
 
