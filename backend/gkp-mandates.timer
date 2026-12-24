@@ -1,6 +1,5 @@
 [Unit]
-Description=Gorakhpur Setu 10-minute status, notice, execution and failed-only retries (IST) [DISABLED]
-ConditionPathExists=/etc/nirmaldhara/ENABLE_LIVE_MANDATES
+Description=Gorakhpur Setu 10-minute status, notice, execution and failed-only retries (IST)
 [Timer]
 OnCalendar=*-*-* 00..07,16..23:00/10:00 Asia/Kolkata
 OnCalendar=*-*-* 08..15:05/10:00 Asia/Kolkata

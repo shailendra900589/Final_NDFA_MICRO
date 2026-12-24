@@ -1,7 +1,6 @@
 [Unit]
-Description=Gorakhpur two-loan mandate window (DISABLED)
+Description=Gorakhpur two-loan mandate window
 After=network-online.target
-ConditionPathExists=/etc/nirmaldhara/ENABLE_LIVE_MANDATES
 
 [Service]
 Type=oneshot

@@ -44,8 +44,9 @@ sudo mkdir -p /var/log/nirmaldhara
 cd /var/www/nirmaldhara/backend
 npm ci
 cp .env.example .env
-# Edit .env with production DB credentials, a strong SESSION_SECRET, COOKIE_SECURE=true.
-# Keep SETU_MODE=test and SETU_ALLOW_LIVE=false (live mandates are disabled).
+# Edit .env with production DB credentials, a strong SESSION_SECRET, COOKIE_SECURE=true,
+# SETU_MODE=live, SETU_ALLOW_LIVE=true, SETU_CLIENT_ID, SETU_SECRET, SETU_MERCHANT_ID, SETU_MERCHANT_VPA
+# (Revoke mandate, loan settlement, and loan closing are strictly MANUAL — never automated.)
 nano .env
 
 cp /var/www/nirmaldhara/deploy/ecosystem.config.js /var/www/nirmaldhara/backend/ecosystem.config.js
@@ -77,6 +78,6 @@ sudo ufw allow OpenSSH && sudo ufw allow 'Nginx Full' && sudo ufw enable
 2. `curl -s https://aryanexplus.io/CallBackSubscriptionWebhook.aspx` -> `{"status":"ok","message":"Webhook endpoint ready"}`
 3. Log in at `https://aryanexplus.io/login` and check:
    - Dashboard totals & session persistence across reload
-   - `/predebit-notification`, `/predebit-execution`, `/retry-predebit-execution` stay in **TEST MODE** (live mandates disabled; `SETU_MODE=test`, `SETU_ALLOW_LIVE=false`)
+   - `/predebit-notification`, `/predebit-execution`, `/retry-predebit-execution` show **LIVE PRODUCTION** badge cleanly (NO `TEST MODE`, NO `COMPLETED` mandates); revoke/settle/close remain manual-only
    - `/mandates-report` (`View` button), `/mandates-on-date-report`, `/loan-card` (Print PDF via Puppeteer)
    - Verify PM2 logs cleanly: `pm2 logs nirmaldhara-backend --lines 50`

@@ -1,7 +1,6 @@
 [Unit]
-Description=All-branch active mandate window (DISABLED)
+Description=All-branch active mandate window
 After=network-online.target
-ConditionPathExists=/etc/nirmaldhara/ENABLE_LIVE_MANDATES
 
 [Service]
 Type=oneshot
