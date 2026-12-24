@@ -324,22 +324,19 @@ export default function MandatesReportPage({ reportMode = 'mandates' }) {
   const [fromDate, setFromDate] = useState(todayIso);
   const [branchName, setBranchName] = useState('All');
   const [loanId, setLoanId] = useState(qLoanId || 'All');
+  const [frequency, setFrequency] = useState('All');
+  const hasFrequencyFilter = reportMode === 'mandates' || isOnDate;
   const [mandateStatus, setMandateStatus] = useState('All');
   const [notificationStatus, setNotificationStatus] = useState('All');
   const [executionStatus, setExecutionStatus] = useState('All');
   const [branches, setBranches] = useState([]);
   const [customers, setCustomers] = useState([]);
 
+  const [reportQuery, setReportQuery] = useState('');
   const [result, setResult] = useState(null);
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState('');
   const [syncNotice, setSyncNotice] = useState('');
-  const [showFetchIdsPanel, setShowFetchIdsPanel] = useState(false);
-  const [fetchMandateOrLoan, setFetchMandateOrLoan] = useState('');
-  const [fetchNotifId, setFetchNotifId] = useState('');
-  const [fetchBulkText, setFetchBulkText] = useState('');
-  const [fetchBusy, setFetchBusy] = useState(false);
-  const [fetchResult, setFetchResult] = useState(null);
 
   useEffect(() => {
     const syncClockAndDate = () => {
@@ -394,6 +391,7 @@ export default function MandatesReportPage({ reportMode = 'mandates' }) {
         toDate: tDt || '',
         branchName: bName || 'All',
         loanId: lId || 'All',
+        ...(hasFrequencyFilter ? {frequency: overrides.frequency ?? frequency} : {}),
         mandateStatus: mStat || 'All',
         status: mStat || 'All',
         ...(isOnDate ? { notificationStatus: nStat || 'All', executionStatus: eStat || 'All' } : {}),
@@ -403,11 +401,12 @@ export default function MandatesReportPage({ reportMode = 'mandates' }) {
       }
       if (isDetails && qMandateId) params.set('mandateId', qMandateId);
       const res = await apiFetch(`/api/reports/data/${apiKey}?${params.toString()}`);
+      setReportQuery(params.toString());
       setResult(res);
       if (overrides.showSyncBanner && res?.meta?.syncInfo) {
         const si = res.meta.syncInfo;
         setSyncNotice(
-          `Synced live Setu status â€” checked ${si.syncedNotifCount || 0} pending notification(s) (${si.syncedNotifUpdated || 0} updated) and ${si.syncedExecCount || 0} pending/initiated execution(s) (${si.syncedExecUpdated || 0} updated).`
+          `Synced live Setu status — checked ${si.syncedNotifCount || 0} pending notification(s) (${si.syncedNotifUpdated || 0} updated) and ${si.syncedExecCount || 0} pending/initiated execution(s) (${si.syncedExecUpdated || 0} updated).`
         );
       }
     } catch (e) {
@@ -429,6 +428,7 @@ export default function MandatesReportPage({ reportMode = 'mandates' }) {
     setTillDate(nextTillDate);
     setBranchName(nextBranch);
     setLoanId(nextLoanId);
+    setFrequency('All');
     setMandateStatus('All');
     setNotificationStatus('All');
     setExecutionStatus('All');
@@ -452,6 +452,7 @@ export default function MandatesReportPage({ reportMode = 'mandates' }) {
             tillDate: nextTillDate,
             branchName: effBranch,
             loanId: nextLoanId,
+            frequency: 'All',
             mandateStatus: 'All',
             notificationStatus: 'All',
             executionStatus: 'All',
@@ -480,12 +481,14 @@ export default function MandatesReportPage({ reportMode = 'mandates' }) {
     })),
   ], [customers]);
 
-  const exportParams = new URLSearchParams({
+  const mainMandates = apiKey === 'mandates-report';
+  const exportParams = mainMandates ? reportQuery : new URLSearchParams({
     fromDate: fromDate || '',
     tillDate: tillDate || '',
     toDate: tillDate || '',
     branchName: branchName || 'All',
     loanId: (isDetails ? qLoanId : loanId) || 'All',
+    ...(hasFrequencyFilter ? {frequency} : {}),
     mandateStatus: mandateStatus || 'All',
     status: mandateStatus || 'All',
     ...(isOnDate ? { notificationStatus: notificationStatus || 'All', executionStatus: executionStatus || 'All', syncPending: 'false' } : {}),
@@ -501,6 +504,23 @@ export default function MandatesReportPage({ reportMode = 'mandates' }) {
   return (
     <div className="nd-reg-page">
       <style>{SHARED_REPORT_CSS}</style>
+      {(isDetails || isOnDate) && <style>{`
+        .nd-rpt-grid-wrap table.nd-rpt-grid.mandate-fit {
+          width:100% !important; min-width:960px !important; table-layout:fixed;
+        }
+        .nd-rpt-grid-wrap table.nd-rpt-grid.mandate-fit tr > :is(th,td) {
+          min-width:0 !important; padding:6px 4px !important; white-space:normal !important;
+          overflow-wrap:anywhere; font-size:clamp(11px,.77vw,14px) !important; line-height:1.35;
+          vertical-align:middle; font-variant-numeric:tabular-nums;
+        }
+        .mandate-fit:not(.on-date-fit) td:nth-child(13) { text-align:right; }
+        .nd-rpt-grid-wrap table.mandate-fit.on-date-fit tr > :is(th,td) {
+          font-size:clamp(10px,.71vw,13px) !important; padding:6px 3px !important;
+        }
+        .on-date-fit td:nth-child(14) {text-align:right}
+        .on-date-fit :is(td,th):is(:nth-child(1),:nth-child(3)) {text-align:center}
+        .mandate-fit td:nth-child(7) { text-transform:none !important; }
+      `}</style>}
 
       {/* Top Heading & Clock */}
       <div className="nd-reg-topbar" style={{ marginBottom: 8 }}>
@@ -584,6 +604,7 @@ export default function MandatesReportPage({ reportMode = 'mandates' }) {
                   <select className="form-control" value={executionStatus} onChange={(e) => setExecutionStatus(e.target.value)}>
                     <option value="All">All</option>
                     <option value="success">Success</option>
+                    <option value="scheduled">Scheduled</option>
                     <option value="pending">Pending</option>
                     <option value="failed">Failed</option>
                     <option value="initiated">Initiated</option>
@@ -620,6 +641,22 @@ export default function MandatesReportPage({ reportMode = 'mandates' }) {
             </div>
           )}
 
+          {hasFrequencyFilter && (
+            <div className="nd-rpt-filter-group compact">
+              <label className="nd-rpt-filter-lbl" htmlFor="mandate-frequency">FREQUENCY</label>
+              <div className="nd-rpt-filter-ctrl">
+                <select id="mandate-frequency" className="form-control" value={frequency}
+                  disabled={loading} onChange={e => {
+                    const value = e.target.value;
+                    setFrequency(value);
+                    fetchReport({frequency: value});
+                  }}>
+                  {['All', 'Daily', 'Weekly', 'Monthly'].map(value =>
+                    <option key={value} value={value}>{value}</option>)}
+                </select>
+              </div>
+            </div>
+          )}
           <button
             type="button"
             className="nd-rpt-btn nd-rpt-btn-search"
@@ -631,10 +668,7 @@ export default function MandatesReportPage({ reportMode = 'mandates' }) {
           {isOnDate && (
             <div style={{ display: 'flex', gap: 4, alignItems: 'center', flexWrap: 'wrap' }}>
               {[
-                { label: 'Today', f: todayIso, t: todayIso },
                 { label: 'Yesterday', f: shiftIsoDays(todayIso, -1), t: shiftIsoDays(todayIso, -1) },
-                { label: 'Last 7 Days', f: shiftIsoDays(todayIso, -7), t: todayIso },
-                { label: 'Last 30 Days', f: shiftIsoDays(todayIso, -30), t: todayIso },
               ].map((p) => (
                 <button
                   key={p.label}
@@ -673,32 +707,6 @@ export default function MandatesReportPage({ reportMode = 'mandates' }) {
             {isDetails ? (meta.sheetHeading || 'MANDATES COLLECTION REPORT SHEET') : ''}
           </span>
           <div className="nd-rpt-actions">
-            {isOnDate && (
-              <>
-                <button
-                  type="button"
-                  className="nd-rpt-btn nd-rpt-btn-search"
-                  disabled={loading}
-                  onClick={() => fetchReport({ syncPending: 'true', showSyncBanner: true })}
-                  title="Auto fetch live Setu notification & execution statuses and reload report"
-                >
-                  {loading ? 'Syncing...' : 'Refresh Status'}
-                </button>
-                <button
-                  type="button"
-                  className="nd-rpt-btn"
-                  style={{ background: '#0f766e', color: '#fff' }}
-                  disabled={loading || fetchBusy}
-                  onClick={() => {
-                    setShowFetchIdsPanel((v) => !v);
-                    setFetchResult(null);
-                  }}
-                  title="Fetch Setu notifications directly via GET /mandates/{mandateId}/notify/{notificationId}"
-                >
-                  {showFetchIdsPanel ? 'Close Fetch Panel' : 'Fetch from Setu (IDs)'}
-                </button>
-              </>
-            )}
             {isDetails && (
               <button
                 type="button"
@@ -743,163 +751,36 @@ export default function MandatesReportPage({ reportMode = 'mandates' }) {
             <span>{meta.sheetSubTitle || 'MANDATES REPORT SHEET'}</span>
           </div>
 
+          {meta.removedLoanHistory && (
+            <details style={{margin:'12px 0',border:'1px solid #c4d9eb',borderRadius:6,padding:12}}>
+              <summary style={{cursor:'pointer',fontWeight:600,color:'#164972'}}>
+                Review deleted receipts ({meta.removedLoanHistory.receipts.length}) · Setu debits for this mandate ({meta.removedLoanHistory.debitCount}) · ₹{Number(meta.removedLoanHistory.debitTotal).toLocaleString('en-IN')}
+              </summary>
+              <p style={{margin:'10px 0'}}>The original loan record is missing. These receipts may overlap with Setu debits. The outstanding balance is unverified.</p>
+              <div style={{overflowX:'auto'}}>
+                <table className="table table-sm table-bordered">
+                  <thead><tr><th>Voucher</th><th>Receipt date</th><th>Amount (₹)</th><th>Deleted by</th><th>Deleted at</th></tr></thead>
+                  <tbody>{meta.removedLoanHistory.receipts.map((r,i) => (
+                    <tr key={i}><td>{r.voucher}</td><td>{r.paidOn}</td><td>{r.amount}</td><td>{r.deletedBy}</td><td>{r.deletedAt}</td></tr>
+                  ))}</tbody>
+                </table>
+              </div>
+            </details>
+          )}
           {isOnDate && result?.summary && (
             <div className="nd-rpt-summary-strip">
               <span className="nd-rpt-pill">TOTAL ROWS: {result.summary.totalCount ?? rows.length}</span>
               <span className="nd-rpt-pill ok">NOTIF SUCCESS: {result.summary.notifSuccessCount ?? 0}</span>
               <span className="nd-rpt-pill fail">NOTIF FAILED: {result.summary.notifFailedCount ?? 0}</span>
               <span className="nd-rpt-pill pend">NOTIF PENDING: {result.summary.notifPendingCount ?? 0}</span>
-              <span className="nd-rpt-pill ok">EXEC SUCCESS: {result.summary.successCount ?? 0} (â‚¹{result.summary.successAmt ?? '0.00'})</span>
+              <span className="nd-rpt-pill ok">EXEC SUCCESS: {result.summary.successCount ?? 0} (₹{result.summary.successAmt ?? '0.00'})</span>
               <span className="nd-rpt-pill fail">EXEC FAILED: {result.summary.failedCount ?? 0}</span>
+              <span className="nd-rpt-pill pend">EXEC SCHEDULED: {result.summary.scheduledCount ?? 0}</span>
               <span className="nd-rpt-pill pend">EXEC PENDING: {result.summary.pendingCount ?? 0}</span>
             </div>
           )}
 
           <StatusAlert type="success" message={syncNotice} onClose={() => setSyncNotice('')} />
-
-          {isOnDate && showFetchIdsPanel && (
-            <div
-              style={{
-                border: '1px solid #0f766e',
-                background: '#f0fdfa',
-                borderRadius: 4,
-                padding: 12,
-                marginBottom: 12,
-              }}
-            >
-              <div style={{ fontWeight: 700, fontSize: 12.5, color: '#115e59', marginBottom: 4 }}>
-                FETCH SETU NOTIFICATIONS BY ID (GET /mandates/&#123;mandateId&#125;/notify/&#123;notificationId&#125;)
-              </div>
-              <div style={{ fontSize: 11.5, color: '#134e4a', marginBottom: 8 }}>
-                Enter a Mandate ID (or Loan ID) + Notification ID, OR paste Setu CSV rows / .NET <code>SubPreNotification</code> / <code>WebhookLogs/mandate.txt</code> lines (each line containing <code>mandateId</code> + <code>notificationId</code>) to fetch live details directly from Setu and update this dashboard.
-              </div>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 8 }}>
-                <input
-                  type="text"
-                  className="form-control input-sm"
-                  style={{ width: 250, fontFamily: 'monospace', fontSize: 11.5 }}
-                  placeholder="Mandate ID (01...) or Loan ID (PRD...)"
-                  value={fetchMandateOrLoan}
-                  onChange={(e) => setFetchMandateOrLoan(e.target.value)}
-                />
-                <input
-                  type="text"
-                  className="form-control input-sm"
-                  style={{ width: 270, fontFamily: 'monospace', fontSize: 11.5 }}
-                  placeholder="Notification ID (01... from Setu)"
-                  value={fetchNotifId}
-                  onChange={(e) => setFetchNotifId(e.target.value)}
-                />
-                <label
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 6,
-                    fontSize: 11.5,
-                    fontWeight: 600,
-                    color: '#0f766e',
-                    cursor: 'pointer',
-                    marginBottom: 0,
-                  }}
-                >
-                  Upload CSV/TXT
-                  <input
-                    type="file"
-                    accept=".csv,.txt,.log,.json"
-                    style={{ fontSize: 11 }}
-                    onChange={(e) => {
-                      const file = e.target.files?.[0];
-                      if (!file) return;
-                      const reader = new FileReader();
-                      reader.onload = () => setFetchBulkText(String(reader.result || ''));
-                      reader.readAsText(file);
-                    }}
-                  />
-                </label>
-              </div>
-              <textarea
-                rows={3}
-                className="form-control input-sm"
-                style={{ fontFamily: 'monospace', fontSize: 11, marginBottom: 8 }}
-                placeholder="Optional bulk paste: MandateId,NotificationId OR LoanId,NotificationId OR Setu Webhook JSON lines..."
-                value={fetchBulkText}
-                onChange={(e) => setFetchBulkText(e.target.value)}
-              />
-              <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                <button
-                  type="button"
-                  className="nd-rpt-btn"
-                  style={{ background: '#0f766e', color: '#fff' }}
-                  disabled={fetchBusy}
-                  onClick={async () => {
-                    const mVal = fetchMandateOrLoan.trim();
-                    const nVal = fetchNotifId.trim();
-                    const bulk = fetchBulkText.trim();
-                    if (!nVal && !bulk) {
-                      setErr('Enter Mandate/Loan ID + Notification ID or paste bulk lines first.');
-                      return;
-                    }
-                    const items = [];
-                    if (nVal) {
-                      const isPrd = /^PRD\d+$/i.test(mVal);
-                      items.push({
-                        ...(isPrd ? { loanId: mVal.toUpperCase() } : { mandateId: mVal }),
-                        notificationId: nVal,
-                      });
-                    }
-                    setFetchBusy(true);
-                    setErr('');
-                    setFetchResult(null);
-                    try {
-                      const res = await apiFetch('/api/mandates/predebit/sync-notification-ids', {
-                        method: 'POST',
-                        body: JSON.stringify({ items, rawText: bulk }),
-                      });
-                      setFetchResult(res);
-                      setSyncNotice(res.message || 'Fetched notifications from Setu.');
-                      if ((res.summary?.failed || 0) === 0) {
-                        setFetchMandateOrLoan('');
-                        setFetchNotifId('');
-                        setFetchBulkText('');
-                      }
-                      await fetchReport({ syncPending: 'false', preserveNotice: true });
-                    } catch (ex) {
-                      setErr(ex.message || 'Failed to fetch notifications from Setu');
-                    } finally {
-                      setFetchBusy(false);
-                    }
-                  }}
-                >
-                  {fetchBusy ? 'Fetching from Setu...' : 'Fetch & Sync to Report'}
-                </button>
-                <button
-                  type="button"
-                  className="nd-rpt-btn nd-rpt-btn-back"
-                  disabled={fetchBusy}
-                  onClick={() => {
-                    setFetchMandateOrLoan('');
-                    setFetchNotifId('');
-                    setFetchBulkText('');
-                    setFetchResult(null);
-                  }}
-                >
-                  Clear
-                </button>
-              </div>
-              {fetchResult?.results?.some((r) => !r.ok) && (
-                <div style={{ marginTop: 8, maxHeight: 140, overflowY: 'auto', fontSize: 11, color: '#991b1b' }}>
-                  {fetchResult.results
-                    .filter((r) => !r.ok)
-                    .slice(0, 20)
-                    .map((r, i) => (
-                      <div key={i}>
-                        {r.loanId || r.mandateId || '-'} / {r.notificationId || '-'}: {r.message}
-                      </div>
-                    ))}
-                </div>
-              )}
-            </div>
-          )}
 
           {isOnDate && !loading && rows.length === 0 && (
             <div className="alert alert-info" style={{ marginBottom: 10, display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
@@ -921,19 +802,6 @@ export default function MandatesReportPage({ reportMode = 'mandates' }) {
                     Load Previous Notifications ({meta.latestAvailableIso})
                   </button>
                 )}
-                <button
-                  type="button"
-                  className="nd-rpt-btn"
-                  style={{ background: '#334155', color: '#fff' }}
-                  onClick={() => {
-                    const f = shiftIsoDays(todayIso, -7);
-                    setFromDate(f);
-                    setTillDate(todayIso);
-                    fetchReport({ fromDate: f, tillDate: todayIso });
-                  }}
-                >
-                  Load Last 7 Days
-                </button>
               </span>
             </div>
           )}
@@ -943,13 +811,19 @@ export default function MandatesReportPage({ reportMode = 'mandates' }) {
           )}
 
           <div className="nd-rpt-grid-wrap">
-            <table className="nd-rpt-grid">
+            <table className={isOnDate ? 'nd-rpt-grid mandate-fit on-date-fit' : isDetails ? 'nd-rpt-grid mandate-fit' : 'nd-rpt-grid'}>
+              {isOnDate && <colgroup>
+                {[3,9,3,5,6,6,6,5,6,6,6,7,7,6,6,5,8].map((width,i) => <col key={i} style={{width: width + '%'}} />)}
+              </colgroup>}
+              {isDetails && <colgroup>
+                {[3,11,4,6,7,6,7,6,6,8,7,7,6,6,10].map((width, i) => <col key={i} style={{width: width + '%'}} />)}
+              </colgroup>}
               <thead>
                 <tr>
                   <th style={{ width: 52 }}>SNO.</th>
                   {cols.map((c) => (
                     <th key={c.key} className={c.key === 'payment_amt' ? 'nd-rpt-num' : ''}>
-                      {c.label}
+                      {isOnDate ? ({sequenceNumber:'Seq.',MandateStatus:'Mandate Status',NotificationStatus:'Notif. Status',ExecutionStatus:'Exec. Status',MemID:'Cust. ID',NotificationDate:'Notif. Date',ExecutionDate:'Exec. Date',Description:'Execution Description'}[c.key] || c.label) : c.label}
                     </th>
                   ))}
                   {showViewCol && <th style={{ width: 68, textAlign: 'center' }}>VIEW</th>}
@@ -973,6 +847,19 @@ export default function MandatesReportPage({ reportMode = 'mandates' }) {
                     <tr key={`${r.MandatesId || ''}-${r.sequenceNumber || r.loan_id || idx}-${idx}`}>
                       <td>{idx + 1}</td>
                       {cols.map((c) => {
+                        if (isOnDate && (c.key === 'NotificationDate' || c.key === 'ExecutionDate')) {
+                          const [date, ...time] = String(r[c.key] || '').split(' ');
+                          return <td key={c.key}>{date}{time.length > 0 && <div>{time.join(' ')}</div>}</td>;
+                        }
+                        if (isDetails && (c.key === 'NotificationDate' || c.key === 'ExecutionDate')) {
+                          const [date, time] = String(r[c.key] ?? '').split('\n');
+                          return (
+                            <td key={c.key} style={{ whiteSpace: 'nowrap' }}>
+                              {date}
+                              {time && <small style={{ display: 'block', color: '#475569', fontSize: '0.95em' }}>{time} IST</small>}
+                            </td>
+                          );
+                        }
                         if (c.key === 'shortLink' && r.rawShortLink) {
                           return (
                             <td key={c.key}>
@@ -984,7 +871,7 @@ export default function MandatesReportPage({ reportMode = 'mandates' }) {
                         }
                         if (c.key === 'ExecutionStatus' || c.key === 'NotificationStatus') {
                           const v = String(r[c.key] ?? '').toUpperCase();
-                          const stColor = v === 'SUCCESS' || v === 'SENT' ? '#1b5e20' : v === 'FAILED' ? '#b71c1c' : v === 'PENDING' || v === 'INITIATED' ? '#8d6e00' : '#222';
+                          const stColor = v === 'SCHEDULED' ? '#155c99' : v === 'SUCCESS' || v === 'SENT' ? '#1b5e20' : v === 'FAILED' ? '#b71c1c' : v === 'PENDING' || v === 'INITIATED' ? '#8d6e00' : '#222';
                           return (
                             <td key={c.key} style={{ color: stColor, fontWeight: 700, whiteSpace: 'nowrap' }}>
                               {v}
@@ -1010,7 +897,7 @@ export default function MandatesReportPage({ reportMode = 'mandates' }) {
                               const destPath = r.detailsKey === 'revoke-mandates-details-report'
                                 ? '/revoke-mandates-details-report'
                                 : '/mandates-details-report';
-                              window.location.assign(`${destPath}?LoanId=${encodeURIComponent(r.loan_id)}&MandateId=${encodeURIComponent(r.MandatesId)}`);
+                              navigate(`${destPath}?LoanId=${encodeURIComponent(r.loan_id)}&MandateId=${encodeURIComponent(r.MandatesId)}`);
                             }}
                           >
                             View
