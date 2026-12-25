@@ -6,6 +6,9 @@ import './AccountHead.css';
 
 const url='/api/accounting/heads';
 const empty={groupCode:'',accountName:'',openingType:'Credit',openingAmt:'0.00',active:1};
+const BRANCH_SCOPED_GROUPS=new Set(['2','7','12']);
+const isBranchScoped=(groupCode,groupName='')=>
+ BRANCH_SCOPED_GROUPS.has(String(groupCode||''))||/^(cash|bank)(\s+accounts?)?$/i.test(String(groupName||'').trim());
 export default function AccountHeadPage(){
  const {user}=useAuth();
  const [{branches,groups},init]=useState({branches:[],groups:[]});
@@ -13,6 +16,7 @@ export default function AccountHeadPage(){
  const [rows,setRows]=useState([]);
  const [form,set]=useState(empty);
  const [filter,filterBy]=useState('');
+ const [bankExpanded,setBankExpanded]=useState(false);
  const [busy,lock]=useState(false);
  const [message,tell]=useState('');
  const [rev,reload]=useState(0);
@@ -29,9 +33,12 @@ export default function AccountHeadPage(){
   }).catch(e=>{if(current)tell(e.message)});
   return ()=>{current=false};
  },[branch,rev]);
+ const selectedGroupName=groups.find(g=>String(g.group_code)===String(form.groupCode))?.group_name||'';
+ const sharedMode=Boolean(form.groupCode&&!isBranchScoped(form.groupCode,selectedGroupName));
  const edit=r=>{
   if(!r)return;
-  set({entryId:r.entryid,code:r.account_code,branchId:r.Branch_ID,accountName:r.account_name,groupCode:String(r.group_code),
+  const shared=Boolean(r.isAllBranch)||!isBranchScoped(r.group_code,r.group_name);
+  set({entryId:r.entryid,code:r.account_code,branchId:shared?'All':r.Branch_ID,isAllBranch:shared,accountName:r.account_name,groupCode:String(r.group_code),
    openingAmt:r.opening_amt??0,openingType:/^(dr|debit)$/i.test(String(r.opening_type).trim())?'Debit':'Credit',active:r.IsActive??undefined,
    creditLimit:r.credit_limit,creditDays:r.credit_days,shortName:r.short_name,address:r.address,pan:r.pan,mobile:r.mobile,email:r.email,city:r.city});
   tell('');top.current.scrollIntoView({block:'center'});
@@ -61,15 +68,15 @@ export default function AccountHeadPage(){
   }
   setBranch(value);
  }
- const id=String(form.branchId||branch);
- const branchName=branches.find(b=>String(b.Branch_ID)===id)?.Branch;
+ const id=sharedMode?'All':String(form.branchId||branch);
+ const branchName=sharedMode?'All Branch':branches.find(b=>String(b.Branch_ID)===id)?.Branch;
  async function save(remove){
   if(busy)return;
   if(remove){if(!window.confirm('Delete this Account Head?'))return}
-  else if(!branchName||id==='All')return tell('Select one branch before saving.');
+  else if(!sharedMode&&(!branchName||id==='All'))return tell('Select one branch before saving Cash or Bank Account Head.');
   lock(true);
   try{
-   const res=await apiFetch(remove?url+'/'+remove:url,remove?{method:'DELETE'}:{method:'POST',body:JSON.stringify({...form,branchId:id,branchName})});
+   const res=await apiFetch(remove?url+'/'+remove:url,remove?{method:'DELETE'}:{method:'POST',body:JSON.stringify({...form,branchId:id,branchName:branchName||'All Branch'})});
    tell(res.message);set(empty);reload(x=>x+1);
   }catch(e){tell(e.message)}finally{lock(false)}
  }
@@ -81,6 +88,14 @@ export default function AccountHeadPage(){
   if(group?.close_to==='P/L Account')counts[cr?3:4]++;
  }
  const options=groups.map(g=><option key={g.group_code} value={g.group_code}>{g.group_name}</option>);
+ const visibleRows=rows.filter(r=>!filter||String(r.group_code)===filter);
+ const bankRows=branch==='All'?visibleRows.filter(r=>String(r.group_code)==='2'&&r.account_code!=null&&String(r.account_name).trim().toLowerCase()==='bank'):[];
+ const bankEntries=bankRows.length>1?bankRows:[];
+ const bankKey=bankEntries.length?String(bankEntries[0].account_code):'';
+ const bankTypes=new Set(bankEntries.map(r=>String(r.opening_type||'').toLowerCase()));
+ const bankStatuses=new Set(bankEntries.map(r=>r.IsActive==null?'Unspecified':Number(r.IsActive)?'Active':'Inactive'));
+ const branchLabel=r=>(r.isAllBranch||!isBranchScoped(r.group_code,r.group_name))?'All Branch':(r.BranchName||r.Branch);
+ const renderAccountRow=r=><tr key={r.entryid}><td>{r.account_code}</td><td>{r.account_name}</td><td>{r.group_name}</td><td>{branchLabel(r)}</td><td>{r.opening_amt}</td><td>{r.opening_type}</td><td>{r.IsActive==null?'Unspecified':Number(r.IsActive)?'Active':'Inactive'}</td><td><button disabled={busy} className="btn btn-xs btn-info" onClick={()=>edit(r)}>Edit</button> <button disabled={busy} className="btn btn-xs btn-danger" onClick={()=>save(r.entryid)}>Delete</button></td></tr>;
  const bind=k=>({value:form[k]??'',onChange:e=>set({...form,[k]:e.target.value})});
  return <div className="ahm" ref={top}>
  <header><strong>NMF ERP</strong><b>NIRMALDHARA MICRO FOUNDATION</b><h1>Account Head Master ({branches.find(b=>b.Branch_ID===branch)?.Branch||'All Branch'})</h1>
@@ -88,16 +103,19 @@ export default function AccountHeadPage(){
  {message&&<div role="status" className="alert alert-info">{message}</div>}
  <form onSubmit={e=>{e.preventDefault();if(form.entryId||form.create)save()}}>
  <fieldset disabled={busy}>
- <label>1. Branch *<select disabled={!!form.entryId} value={id} onChange={e=>{chooseBranch(e.target.value)}}>
- {isAdminUser(user)&&<option value="All">All Branch</option>}
+ <label>1. Branch *<select disabled={!!form.entryId||sharedMode} value={id} onChange={e=>{chooseBranch(e.target.value)}}>
+ {(isAdminUser(user)||sharedMode)&&<option value="All">All Branch</option>}
  {branches.map(b=><option key={b.Branch_ID} value={b.Branch_ID} disabled={!!selected&&!selected.entries.some(r=>String(r.Branch_ID)===String(b.Branch_ID))}>{b.Branch}</option>)}</select></label>
  <label>2. Head Code *<input readOnly value={form.code??''} placeholder="Auto on save"/></label>
- <label>3. Account Group *<select required {...bind('groupCode')} onChange={e=>set({...form,groupCode:e.target.value,bankKey:undefined,code:selected?undefined:form.code})}><option value="">Select group</option>{options}</select></label>
+ <label>3. Account Group *<select required {...bind('groupCode')} onChange={e=>{const next=e.target.value;const gName=groups.find(g=>String(g.group_code)===next)?.group_name||'';const nextShared=Boolean(next&&!isBranchScoped(next,gName));set({...form,groupCode:next,branchId:nextShared?'All':(form.isAllBranch?'':form.branchId),bankKey:undefined,code:selected?undefined:form.code})}}><option value="">Select group</option>{options}</select></label>
  <div><button className="new" type="button" onClick={()=>set({...empty,groupCode:form.groupCode,openingType:form.entryId||form.create?empty.openingType:form.openingType,create:!form.create})}>{form.create?'Select Head':'+ Create Head'}</button>
  <label htmlFor="ah-name">4. Account Head Name *</label>
  {form.entryId||form.create?<input id="ah-name" required {...bind('accountName')}/>:<select id="ah-name" value={selected?.key||''} onChange={e=>chooseHead(e.target.value)}>
  <option value="">Select Account Head (Ascending) or Create...</option>
- {[...choices.values()].map(({key,bank,row:r})=><option value={key} key={key}>{r.account_name} · {bank?'':(r.BranchName||r.Branch)+' · '}{r.account_code}</option>)}</select>}</div>
+ {[...choices.values()].map(({key,bank,row:r})=><option value={key} key={key}>{r.account_name} · {bank?'':branchLabel(r)+' · '}{r.account_code}</option>)}</select>}</div>
+ {sharedMode&&<div role="status" style={{gridColumn:'1 / -1',padding:'7px 12px',background:'#ecfdf5',color:'#065f46',borderRadius:6,fontSize:12}}>
+ <b>All Branch</b> · Non-Cash and non-Bank heads are stored once for all branches. Changing branch will not create a new row.
+ </div>}
  {selected&&<div role="status" style={{gridColumn:'1 / -1',padding:'9px 12px',background:'#eaf4ff',color:'#174675',borderRadius:6}}>
  <i className="fa fa-bank" aria-hidden="true"/> <b>{selected.entries.length} branches</b> · Choose a branch in Step 1 to view or edit its balance and status.
  </div>}
@@ -110,7 +128,14 @@ export default function AccountHeadPage(){
  </form>
  <div className="panel panel-default"><div className="panel-heading">Account Heads　<select aria-label="Filter group" value={filter} onChange={e=>filterBy(e.target.value)}><option value="">All Groups</option>{options}</select></div>
  <div className="table-responsive"><table className="table table-bordered table-striped table-condensed"><thead><tr>{['Code','Account Name','Group','Branch','Opening','Type','Status','Actions'].map(x=><th key={x}>{x}</th>)}</tr></thead>
- <tbody>{rows.filter(r=>!filter||String(r.group_code)===filter).map(r=><tr key={r.entryid}><td>{r.account_code}</td><td>{r.account_name}</td><td>{r.group_name}</td><td>{r.BranchName||r.Branch}</td><td>{r.opening_amt}</td><td>{r.opening_type}</td><td>{r.IsActive==null?'Unspecified':Number(r.IsActive)?'Active':'Inactive'}</td><td><button disabled={busy} className="btn btn-xs btn-info" onClick={()=>edit(r)}>Edit</button> <button disabled={busy} className="btn btn-xs btn-danger" onClick={()=>save(r.entryid)}>Delete</button></td></tr>)}</tbody></table></div></div>
+ <tbody>{visibleRows.map(r=>{
+  if(bankEntries.length&&String(r.group_code)==='2'&&String(r.account_code)===bankKey&&String(r.account_name).trim().toLowerCase()==='bank')return null;
+  return renderAccountRow(r);
+ })}
+ {bankEntries.length>0&&<>
+  <tr className="ahm-bank-summary"><td>{bankEntries[0].account_code}</td><td><strong>Bank</strong><small>{bankEntries.length} branch ledgers</small></td><td>{bankEntries[0].group_name}</td><td>{bankEntries.length} branches</td><td>Branch-wise</td><td>{bankTypes.size===1?bankEntries[0].opening_type:'Mixed'}</td><td>{bankStatuses.size===1?[...bankStatuses][0]:'Branch-wise'}</td><td><button type="button" className="btn btn-xs btn-info" aria-expanded={bankExpanded} onClick={()=>setBankExpanded(v=>!v)}>{bankExpanded?'Hide branches':'Show branches'}</button></td></tr>
+  {bankExpanded&&bankEntries.map(r=><tr className="ahm-bank-detail" key={'bank-'+r.entryid}><td>{r.account_code}</td><td>{r.account_name}</td><td>{r.group_name}</td><td>{r.BranchName||r.Branch}</td><td>{r.opening_amt}</td><td>{r.opening_type}</td><td>{r.IsActive==null?'Unspecified':Number(r.IsActive)?'Active':'Inactive'}</td><td><button disabled={busy} className="btn btn-xs btn-info" onClick={()=>edit(r)}>Edit</button> <button disabled={busy} className="btn btn-xs btn-danger" onClick={()=>save(r.entryid)}>Delete</button></td></tr>)}
+ </>}</tbody></table></div></div>
  </div>
 }
 

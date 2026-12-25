@@ -116,19 +116,129 @@ async function deleteAccountGroup(groupCode) {
 }
 
 // ---------- 2. Account Head CRUD ----------
-async function listAccountHeads({ branchId = '', groupCode = '' } = {}, username = 'superadmin') {
+const BRANCH_SCOPED_GROUP_CODES = new Set([2, 7, 12]);
+
+function isBranchScopedGroup(groupCode, groupName = '') {
+  if (BRANCH_SCOPED_GROUP_CODES.has(Number(groupCode))) return true;
+  return /^(cash|bank)(\s+accounts?)?$/i.test(String(groupName || '').trim());
+}
+
+function pickCanonicalSharedRow(rows) {
+  return [...rows].sort((a, b) => {
+    const aAll = String(a.Branch_ID || '').trim().toLowerCase() === 'all' ? 0 : 1;
+    const bAll = String(b.Branch_ID || '').trim().toLowerCase() === 'all' ? 0 : 1;
+    if (aAll !== bAll) return aAll - bAll;
+
+    const aActive = Number(a.IsActive) === 1 ? 0 : 1;
+    const bActive = Number(b.IsActive) === 1 ? 0 : 1;
+    if (aActive !== bActive) return aActive - bActive;
+
+    const aNonZero = Number(a.opening_amt || 0) !== 0 ? 0 : 1;
+    const bNonZero = Number(b.opening_amt || 0) !== 0 ? 0 : 1;
+    if (aNonZero !== bNonZero) return aNonZero - bNonZero;
+
+    const aHo = String(a.Branch_ID || '') === '0010' ? 0 : (String(a.Branch_ID || '') === '001' ? 1 : 2);
+    const bHo = String(b.Branch_ID || '') === '0010' ? 0 : (String(b.Branch_ID || '') === '001' ? 1 : 2);
+    if (aHo !== bHo) return aHo - bHo;
+
+    return Number(a.entryid || 0) - Number(b.entryid || 0);
+  })[0];
+}
+
+function consolidateSharedAccountHeads(rows, groupNameByCode) {
+  const branchScoped = [];
+  const sharedByCode = new Map();
+
+  for (const r of rows) {
+    const gCode = Number(r.group_code);
+    const gName = r.group_name || groupNameByCode.get(gCode) || '';
+    if (isBranchScopedGroup(gCode, gName)) {
+      branchScoped.push(r);
+      continue;
+    }
+    const codeKey = `${gCode}::${r.account_code}`;
+    if (!sharedByCode.has(codeKey)) sharedByCode.set(codeKey, []);
+    sharedByCode.get(codeKey).push(r);
+  }
+
+  // Merge same-name legacy system heads within the same non-Cash/non-Bank group (e.g., per-branch codes)
+  const sharedByName = new Map();
+  for (const bucket of sharedByCode.values()) {
+    const canonical = pickCanonicalSharedRow(bucket);
+    const gCode = Number(canonical.group_code);
+    const normName = String(canonical.account_name || '').trim().toLowerCase();
+    const nameKey = `${gCode}::${normName}`;
+    if (!sharedByName.has(nameKey)) sharedByName.set(nameKey, []);
+    sharedByName.get(nameKey).push(...bucket);
+  }
+
+  const sharedConsolidated = [];
+  for (const bucket of sharedByName.values()) {
+    const canonical = pickCanonicalSharedRow(bucket);
+    const gCode = Number(canonical.group_code);
+    const distinctBranches = new Set(bucket.map((x) => String(x.Branch_ID || '').trim()).filter(Boolean));
+    sharedConsolidated.push({
+      ...canonical,
+      group_name: canonical.group_name || groupNameByCode.get(gCode) || '',
+      Branch_ID: 'All',
+      Branch: 'All Branch',
+      BranchName: 'All Branch',
+      isAllBranch: true,
+      mergedCount: bucket.length,
+      branchCount: distinctBranches.size,
+    });
+  }
+
+  return [...branchScoped, ...sharedConsolidated].sort(
+    (a, b) => Number(b.account_code || 0) - Number(a.account_code || 0) || Number(a.entryid || 0) - Number(b.entryid || 0)
+  );
+}
+
+async function listAccountHeads({ branchId = '', groupCode = '', raw = '' } = {}, username = 'superadmin') {
   const scope = await resolveCallerBranchScope(username, branchId, { defaultToFirst: false });
-  const branchClause = buildBranchInClause('h.Branch_ID', scope.branchFilterIds);
+  const isRaw = String(raw || '') === '1';
+
+  if (isRaw) {
+    const branchClause = buildBranchInClause('h.Branch_ID', scope.branchFilterIds);
+    let sql = `SELECT h.*, b.Branch AS BranchName
+               FROM accounts_head h
+               LEFT JOIN (SELECT DISTINCT Branch_ID, UPPER(Branch) AS Branch FROM branch_master) b
+                 ON b.Branch_ID COLLATE utf8mb4_general_ci = h.Branch_ID COLLATE utf8mb4_general_ci
+               WHERE 1=1${branchClause.clause}`;
+    const params = [...branchClause.params];
+    if (groupCode && groupCode !== 'All') { sql += ' AND h.group_code = ?'; params.push(Number(groupCode)); }
+    sql += ' ORDER BY h.account_code DESC LIMIT 5000';
+    const [rows] = await pool.query(sql, params);
+    return rows;
+  }
+
+  const [groupRows] = await pool.query('SELECT group_code, group_name FROM accounts_group');
+  const groupNameByCode = new Map(groupRows.map((g) => [Number(g.group_code), g.group_name || '']));
+  const scopedGroupCodes = groupRows
+    .filter((g) => isBranchScopedGroup(g.group_code, g.group_name))
+    .map((g) => Number(g.group_code));
+  const branchScopedCodes = [...new Set([...BRANCH_SCOPED_GROUP_CODES, ...scopedGroupCodes])];
+
   let sql = `SELECT h.*, b.Branch AS BranchName
              FROM accounts_head h
              LEFT JOIN (SELECT DISTINCT Branch_ID, UPPER(Branch) AS Branch FROM branch_master) b
                ON b.Branch_ID COLLATE utf8mb4_general_ci = h.Branch_ID COLLATE utf8mb4_general_ci
-             WHERE 1=1${branchClause.clause}`;
-  const params = [...branchClause.params];
-  if (groupCode && groupCode !== 'All') { sql += ' AND h.group_code = ?'; params.push(Number(groupCode)); }
+             WHERE 1=1`;
+  const params = [];
+
+  if (scope.branchFilterIds && scope.branchFilterIds.length) {
+    const branchPlaceholders = scope.branchFilterIds.map(() => '?').join(',');
+    const groupPlaceholders = branchScopedCodes.map(() => '?').join(',');
+    sql += ` AND (h.Branch_ID IN (${branchPlaceholders}) OR h.group_code NOT IN (${groupPlaceholders}))`;
+    params.push(...scope.branchFilterIds.map(String), ...branchScopedCodes);
+  }
+  if (groupCode && groupCode !== 'All') {
+    sql += ' AND h.group_code = ?';
+    params.push(Number(groupCode));
+  }
   sql += ' ORDER BY h.account_code DESC LIMIT 5000';
   const [rows] = await pool.query(sql, params);
-  return rows;
+  return consolidateSharedAccountHeads(rows, groupNameByCode);
 }
 
 function normalBalance(value) {
@@ -140,44 +250,122 @@ function normalBalance(value) {
 
 async function saveAccountHead(payload, username) {
   const caller = await getCallerUser(username);
-  if (!payload.accountName?.trim()) throw new Error('Account Name is required.');
+  const cleanName = String(payload.accountName || '').trim();
+  if (!cleanName) throw new Error('Account Name is required.');
   if (!payload.groupCode) throw new Error('Account Group is required.');
 
   return withTransaction(async (conn) => {
-    const active = payload.active === undefined ? null : Number(payload.active);
-    if (active !== null && ![0,1].includes(active)) throw new Error('Invalid status.');
-    const [gRows] = await conn.query('SELECT group_name FROM accounts_group WHERE group_code = ? LIMIT 1', [Number(payload.groupCode)]);
+    const active = payload.active === undefined || payload.active === '' ? null : Number(payload.active);
+    if (active !== null && ![0, 1].includes(active)) throw new Error('Invalid status.');
+    const targetGroupCode = Number(payload.groupCode);
+    const [gRows] = await conn.query('SELECT group_name FROM accounts_group WHERE group_code = ? LIMIT 1', [targetGroupCode]);
     const groupName = gRows[0]?.group_name || payload.groupName || '';
-    const opAmt = new Decimal(payload.openingAmt || 0).toFixed(2);
+    const targetIsBranchScoped = isBranchScopedGroup(targetGroupCode, groupName);
+    const opAmtDec = new Decimal(payload.openingAmt || 0);
+    const opAmt = opAmtDec.toFixed(2);
+    const creditDays = Number(payload.creditDays || 0);
+    const creditLimit = new Decimal(payload.creditLimit || 0).toFixed(2);
 
     if (payload.entryId) {
       const [[head]] = await conn.query(
-        'SELECT Branch_ID, Branch, group_code, opening_type FROM accounts_head WHERE entryid = ? FOR UPDATE',
+        'SELECT entryid, account_code, account_name, group_code, group_name, Branch_ID, Branch, opening_amt, opening_type FROM accounts_head WHERE entryid = ? FOR UPDATE',
         [Number(payload.entryId)]
       );
-      if (!head) throw new Error('Account head not found.');
-      if (Number(head.group_code) === 2) {
-        if (String(payload.branchId) !== String(head.Branch_ID) || Number(payload.groupCode) !== 2) {
-          throw new Error('An existing bank account cannot change branch or group. Select its original branch and bank group.');
+      if (!head) throw Object.assign(new Error('Account head not found.'), { status: 404 });
+      const existingIsBranchScoped = isBranchScopedGroup(head.group_code, head.group_name);
+
+      if (existingIsBranchScoped) {
+        if (Number(head.group_code) === 2) {
+          if (String(payload.branchId) !== String(head.Branch_ID) || targetGroupCode !== 2) {
+            throw new Error('An existing bank account cannot change branch or group. Select its original branch and bank group.');
+          }
+          payload = { ...payload, branchName: head.Branch };
+        } else if (!payload.branchId || String(payload.branchId) === 'All') {
+          throw new Error('Select one branch before saving Cash or Bank Account Head.');
         }
-        payload = { ...payload, branchName: head.Branch };
+        await conn.query(
+          `UPDATE accounts_head SET
+             IsActive=COALESCE(?,IsActive), account_name=?, group_code=?, group_name=?, short_name=?, credit_days=?, credit_limit=?,
+             opening_amt=?, opening_type=?, address=?, city=?, mobile=?, email=?, pan=?, Branch_ID=?, Branch=?
+           WHERE entryid = ?`,
+          [
+            active, cleanName, targetGroupCode, groupName, payload.shortName || '',
+            creditDays, creditLimit,
+            opAmt, normalBalance(payload.openingType ?? head.opening_type), payload.address || '', payload.city || '',
+            payload.mobile || '', payload.email || '', payload.pan || '',
+            payload.branchId || '', payload.branchName || '', Number(head.entryid),
+          ]
+        );
+        return { message: 'Account Head Updated Successfully !' };
       }
+
+      if (targetIsBranchScoped) {
+        throw new Error('Shared (All Branch) Account Heads cannot be moved into a Cash or Bank group.');
+      }
+
+      const [matchedRows] = await conn.query(
+        `SELECT entryid, opening_amt FROM accounts_head
+         WHERE group_code = ? AND (account_code = ? OR LOWER(TRIM(account_name)) = LOWER(TRIM(?)))
+         FOR UPDATE`,
+        [Number(head.group_code), Number(head.account_code), String(head.account_name || '')]
+      );
+      const ownIds = matchedRows.map((r) => Number(r.entryid));
+      const [dupRows] = await conn.query(
+        `SELECT entryid FROM accounts_head
+         WHERE group_code = ? AND LOWER(TRIM(account_name)) = LOWER(TRIM(?)) AND entryid NOT IN (?)
+         LIMIT 1`,
+        [targetGroupCode, cleanName, ownIds]
+      );
+      if (dupRows.length) {
+        throw Object.assign(
+          new Error(`Account Head "${cleanName}" already exists under ${groupName} (All Branch).`),
+          { status: 409 }
+        );
+      }
+
+      // Update existing row(s) in place without creating new branch rows or breaking legacy Branch_ID refs.
+      const nextNormalBal = normalBalance(payload.openingType ?? head.opening_type);
       await conn.query(
         `UPDATE accounts_head SET
            IsActive=COALESCE(?,IsActive), account_name=?, group_code=?, group_name=?, short_name=?, credit_days=?, credit_limit=?,
-           opening_amt=?, opening_type=?, address=?, city=?, mobile=?, email=?, pan=?, Branch_ID=?, Branch=?
-         WHERE entryid = ?`,
+           opening_type=?, address=?, city=?, mobile=?, email=?, pan=?
+         WHERE entryid IN (?)`,
         [
-          active, payload.accountName.trim(), Number(payload.groupCode), groupName, payload.shortName || '',
-          Number(payload.creditDays || 0), new Decimal(payload.creditLimit || 0).toFixed(2),
-          opAmt, normalBalance(payload.openingType ?? head.opening_type), payload.address || '', payload.city || '',
+          active, cleanName, targetGroupCode, groupName, payload.shortName || '',
+          creditDays, creditLimit,
+          nextNormalBal, payload.address || '', payload.city || '',
           payload.mobile || '', payload.email || '', payload.pan || '',
-          payload.branchId || '', payload.branchName || '', Number(payload.entryId),
+          ownIds,
         ]
       );
-      return { message: 'Account Head Updated Successfully !' };
+      // Only update opening_amt on the edited canonical row to avoid multiplying balances across legacy branch copies.
+      if (!opAmtDec.eq(new Decimal(head.opening_amt || 0))) {
+        await conn.query('UPDATE accounts_head SET opening_amt=? WHERE entryid=?', [opAmt, Number(head.entryid)]);
+      }
+      return { message: 'Account Head Updated Successfully (All Branch) !' };
     }
 
+    if (targetIsBranchScoped) {
+      if (!payload.branchId || String(payload.branchId) === 'All') {
+        throw new Error('Select one branch before saving Cash or Bank Account Head.');
+      }
+    } else {
+      const [dupRows] = await conn.query(
+        `SELECT entryid, account_code FROM accounts_head
+         WHERE group_code = ? AND LOWER(TRIM(account_name)) = LOWER(TRIM(?))
+         LIMIT 1 FOR UPDATE`,
+        [targetGroupCode, cleanName]
+      );
+      if (dupRows.length) {
+        throw Object.assign(
+          new Error(`Account Head "${cleanName}" already exists under ${groupName} (All Branch). Edit the existing head instead of creating a duplicate.`),
+          { status: 409 }
+        );
+      }
+    }
+
+    const saveBranchId = targetIsBranchScoped ? String(payload.branchId || '') : 'All';
+    const saveBranchName = targetIsBranchScoped ? String(payload.branchName || '') : 'All Branch';
     const [maxRows] = await conn.query('SELECT IFNULL(MAX(account_code), 0) + 1 AS nxt FROM accounts_head FOR UPDATE');
     const actCode = Number(maxRows[0].nxt);
     await conn.query(
@@ -187,20 +375,60 @@ async function saveAccountHead(payload, username) {
          comapanyid, userid, entrydate, Branch_ID, Branch, IsActive
        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '1', ?, CURDATE(), ?, ?, ?)`,
       [
-        actCode, payload.accountName.trim(), Number(payload.groupCode), groupName, payload.shortName || '',
-        Number(payload.creditDays || 0), new Decimal(payload.creditLimit || 0).toFixed(2),
+        actCode, cleanName, targetGroupCode, groupName, payload.shortName || '',
+        creditDays, creditLimit,
         opAmt, normalBalance(payload.openingType ?? 'Credit'), payload.address || '', payload.city || '',
         payload.mobile || '', payload.email || '', payload.pan || '',
-        caller.userCode, payload.branchId || '', payload.branchName || '', active ?? 1,
+        caller.userCode, saveBranchId, saveBranchName, active ?? 1,
       ]
     );
-    return { accountCode: actCode, message: 'Account Head Saved Successfully !' };
+    return {
+      accountCode: actCode,
+      message: targetIsBranchScoped
+        ? 'Account Head Saved Successfully !'
+        : 'Account Head Saved Successfully (All Branch) !',
+    };
   });
 }
 
 async function deleteAccountHead(entryId) {
-  await pool.query('DELETE FROM accounts_head WHERE entryid = ?', [Number(entryId)]);
-  return 'Account Head Deleted Successfully !';
+  return withTransaction(async (conn) => {
+    const [[head]] = await conn.query(
+      'SELECT entryid, account_code, account_name, group_code, group_name FROM accounts_head WHERE entryid = ? FOR UPDATE',
+      [Number(entryId)]
+    );
+    if (!head) throw Object.assign(new Error('Account head not found.'), { status: 404 });
+    if (isBranchScopedGroup(head.group_code, head.group_name)) {
+      await conn.query('DELETE FROM accounts_head WHERE entryid = ?', [Number(head.entryid)]);
+      return 'Account Head Deleted Successfully !';
+    }
+    const [matchedRows] = await conn.query(
+      `SELECT entryid, account_code FROM accounts_head
+       WHERE group_code = ? AND (account_code = ? OR LOWER(TRIM(account_name)) = LOWER(TRIM(?)))
+       FOR UPDATE`,
+      [Number(head.group_code), Number(head.account_code), String(head.account_name || '')]
+    );
+    const codes = [...new Set(matchedRows.map((r) => Number(r.account_code)).filter(Boolean))];
+    const codeStrings = codes.map(String);
+    if (codes.length) {
+      const checks = await Promise.all([
+        conn.query('SELECT 1 FROM cash_receipt_voucher WHERE account_code IN (?) LIMIT 1', [codes]),
+        conn.query('SELECT 1 FROM cash_payment_voucher WHERE account_code IN (?) LIMIT 1', [codes]),
+        conn.query('SELECT 1 FROM bank_receipt_voucher WHERE account_code IN (?) LIMIT 1', [codeStrings]),
+        conn.query('SELECT 1 FROM bank_payment_voucher WHERE account_code IN (?) LIMIT 1', [codes]),
+        conn.query('SELECT 1 FROM journal_voucher WHERE account_Code IN (?) LIMIT 1', [codes]),
+        conn.query('SELECT 1 FROM contra_voucher WHERE account_Code IN (?) LIMIT 1', [codes]),
+      ]);
+      if (checks.some(([rows]) => rows.length > 0)) {
+        throw Object.assign(
+          new Error('Cannot delete Account Head: vouchers exist under this head. Set it Inactive instead.'),
+          { status: 409 }
+        );
+      }
+    }
+    await conn.query('DELETE FROM accounts_head WHERE entryid IN (?)', [matchedRows.map((r) => Number(r.entryid))]);
+    return 'Account Head Deleted Successfully !';
+  });
 }
 
 // ---------- 3. Account Closing Balance Helper (for Cash/Bank/Contra Checks) ----------

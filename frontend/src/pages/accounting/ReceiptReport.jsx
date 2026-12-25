@@ -38,7 +38,7 @@ export default function VoucherReport({type}){
   const controller=new AbortController();
   setHeads([]);
   setHeadError('');
-  const params=new URLSearchParams({branchId:q.branchId,groupCode:'All'});
+  const params=new URLSearchParams({branchId:q.branchId,groupCode:'All',raw:'1'});
   apiFetch('/api/accounting/heads?'+params,{signal:controller.signal})
    .then(res=>{if(!controller.signal.aborted)setHeads(res.rows||[])})
    .catch(e=>{if(!controller.signal.aborted && !payment)setHeadError('Account heads unavailable. Click Apply to retry. '+e.message)});
